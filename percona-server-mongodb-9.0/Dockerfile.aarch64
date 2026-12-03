@@ -23,16 +23,16 @@ RUN set -ex; \
     rm -rf "$GNUPGHOME" /tmp/percona-release.rpm; \
     rpm --import /etc/pki/rpm-gpg/PERCONA-PACKAGING-KEY
 
-ENV PSMDB_VERSION 9.0.4-1
+ENV PSMDB_VERSION 9.0.8-1
 ENV OS_VER el9
 ENV FULL_PERCONA_VERSION "$PSMDB_VERSION.$OS_VER"
 # tools and mongosh are versioned on their own
 ENV MONGO_TOOLS_VERSION 100.20.1-1
 ENV FULL_MONGO_TOOLS_VERSION "$MONGO_TOOLS_VERSION.$OS_VER"
-ENV MONGOSH_VERSION 2.14.1-1
+ENV MONGOSH_VERSION 2.14.2-1
 ENV FULL_MONGOSH_VERSION "$MONGOSH_VERSION.$OS_VER"
 ENV K8S_TOOLS_VERSION "0.5.0"
-ENV PSMDB_REPO testing
+ENV PSMDB_REPO release
 ENV GLIBC_TUNABLES=glibc.pthread.rseq=0
 
 # Do not report during Docker image creation.
