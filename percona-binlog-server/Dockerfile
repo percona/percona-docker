@@ -1,7 +1,9 @@
 FROM redhat/ubi9-minimal
 
+ARG PBS_VERSION=0.1.0-1.el9
+
 LABEL name="Percona Binlog Server" \
-        release="0.1.0" \
+        release="${PBS_VERSION}" \
         vendor="Percona" \
         summary="binlog_server is a command line utility that can be considered as an enhanced version of mysqlbinlog" \
         description="binlog_server is a command line utility that serves as a replication client and can stream binary log events from a remote Oracle MySQL Server / Percona Server for MySQL both to a local filesystem and to a cloud storage." \
@@ -9,8 +11,6 @@ LABEL name="Percona Binlog Server" \
 
 RUN microdnf -y update; \
     microdnf -y install glibc-langpack-en
-
-ENV PBS_VERSION 0.1.0-1.el9
 
 # check repository package signature in secure way
 RUN set -ex; \
