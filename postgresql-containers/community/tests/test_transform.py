@@ -20,6 +20,7 @@ from transform import (
     PACKAGES_TO_REMOVE,
     PERCONA_REPO_MARKER,
     PGAUDIT_LEGACY,
+    PGDG14_REPO_BLOCK,
     PGDG_REPO_BLOCK,
     PGDG_VERSION_LOOP_BLOCK,
     TIMESCALEDB_CITUS_INSTALL,
@@ -267,16 +268,60 @@ class TestTransformRunBlock:
         """)
         assert transform_run_block(block) == PGDG_VERSION_LOOP_BLOCK
 
-    def test_gosu_amd64_replaced_with_arch_detection(self):
-        block = self._block(r"""
+    @pytest.mark.parametrize("url", [
+        "https://repo.percona.com/tools/yum/experimental/9/RPMS/x86_64/gosu-${GOSU_VERSION}.x86_64.rpm",
+        "https://github.com/tianon/gosu/releases/download/${GOSU_VERSION}/gosu-amd64",
+    ])
+    def test_gosu_block_dropped(self, url):
+        # Community entrypoints use setpriv. The repo.percona.com URL must not
+        # make this look like repo setup (which would emit a second PGDG block).
+        block = self._block(rf"""
             RUN set -eux; \
-                curl -Lf -o /usr/bin/gosu https://github.com/tianon/gosu/releases/download/${GOSU_VERSION}/gosu-amd64; \
-                curl -Lf -o /usr/bin/gosu.asc https://github.com/tianon/gosu/releases/download/${GOSU_VERSION}/gosu-amd64.asc; \
-                chmod +x /usr/bin/gosu
+                curl -Lf -o /tmp/gosu {url}; \
+                gosu --version
+        """)
+        assert transform_run_block(block) is None
+
+    def test_gosu_mention_does_not_drop_install_block(self):
+        # Only the gosu download block is dropped; anything else stays visible
+        # (and is caught by the "no gosu" tests) instead of losing packages.
+        result = transform_run_block(["RUN microdnf -y install percona-pgbouncer gosu"])
+        assert result == "RUN microdnf -y install pgbouncer gosu"
+
+    def test_oracle_epel_removal_does_not_drop_install_block(self):
+        # Regression: "rpm -e oracle-epel-release-el9" made the whole
+        # pgbackrest install block look like Oracle EPEL setup.
+        block = self._block(r"""
+            RUN set -ex; \
+                microdnf -y install \
+                    --enablerepo="ol9_developer_EPEL" \
+                    percona-pgbackrest \
+                    nss_wrapper; \
+                rpm -e oracle-epel-release-el9 yum-utils dnf dnf-plugins-core \
+                    $(rpm -qa --qf '%{NAME}\n' | grep -E '^python'); \
+                microdnf clean all; \
+                rm -rf /var/cache/dnf /var/cache/yum
         """)
         result = transform_run_block(block)
-        assert "gosu-amd64" not in result
-        assert "gosu-$(arch | sed 's/x86_64/amd64/;s/aarch64/arm64/')" in result
+        assert result is not None
+        assert "        pgbackrest \\\n" in result
+        assert "rpm -e" not in result
+        assert "rpm -qa" not in result
+        assert "nss_wrapper; \\\n" in result
+        assert "microdnf clean all" in result
+
+    @pytest.mark.parametrize("tail", [
+        "rpm -e oracle-epel-release-el9",
+        "rpm -e oracle-epel-release-el9 && \\\n    microdnf clean all; \\\n    rm -rf /var/cache/dnf",
+    ])
+    def test_unrecognised_epel_removal_never_drops_software(self, tail):
+        # Forms the transform cannot strip cleanly are left in place, so the
+        # image build fails loudly instead of silently losing packages.
+        block = ("RUN microdnf -y install percona-pgbackrest; \\\n    " + tail).split("\n")
+        result = transform_run_block(block)
+        assert result is not None
+        assert "install pgbackrest;" in result
+        assert ("microdnf clean all" in result) == ("microdnf clean all" in tail)
 
     def test_packages_to_remove_dropped_per_line(self):
         block = self._block("""
@@ -432,6 +477,77 @@ class TestTransformOtherLine:
     def test_unrelated_lines_pass_through(self):
         line = "COPY entrypoint.sh /entrypoint.sh"
         assert transform_other_line(line) == line
+
+
+class TestGosuEnv:
+    def test_gosu_version_dropped(self):
+        assert transform_other_line("ENV GOSU_VERSION=1.19-3.1.el9") is None
+
+
+class TestPg14Repo:
+    def test_falls_back_to_archive(self):
+        # PGDG moves EOL repositories to the archive host (as done for PG 12/13)
+        assert "download.postgresql.org/pub/repos/yum/14/" in PGDG14_REPO_BLOCK
+        assert "yum-archive.postgresql.org/14/" in PGDG14_REPO_BLOCK
+
+
+class TestPg19MirrorsPg18:
+    def test_same_except_version_and_timescaledb(self):
+        """PG 19 is hand-maintained: fail when a PG 18 change is not carried over."""
+        build = Path(__file__).resolve().parents[1] / "build"
+
+        def body(version):
+            text = (build / f"postgres{version}" / "Dockerfile").read_text()
+            text = text[text.index("ARG BASE_IMAGE"):]
+            start = text.index("# ── Community additions")
+            end = text.index("COPY LICENSE /licenses/LICENSE.Dockerfile")
+            return (text[:start] + text[end:]).replace(f"PostgreSQL{version}", "PostgreSQL").replace(
+                f"PG_MAJOR_VERSION={version}", "PG_MAJOR_VERSION=")
+
+        assert body(19) == body(18)
+
+
+class TestEntrypoints:
+    def test_no_gosu_in_community_images(self):
+        build = Path(__file__).resolve().parents[1] / "build"
+        files = [*build.glob("*/Dockerfile"), *build.glob("*/entrypoint.sh")]
+        assert files
+        assert [str(f) for f in files if "gosu" in f.read_text().lower()] == []
+
+
+# ── Shipped source Dockerfiles ────────────────────────────────────────────────
+
+class TestRealSources:
+    """Guard the shipped sources: a misclassified block must not silently drop software."""
+
+    REPO_ROOT = Path(__file__).resolve().parents[3]
+
+    @pytest.mark.parametrize("version", ["14", "15", "16", "17", "18"])
+    @pytest.mark.parametrize("dockerfile", ["Dockerfile", "Dockerfile-ubi8"])
+    def test_postgres(self, version, dockerfile):
+        result = transform(self.REPO_ROOT / f"percona-distribution-postgresql-{version}" / dockerfile)
+        assert result.count(PGDG_REPO_BLOCK) == 1
+        assert result.count(PGDG14_REPO_BLOCK) == (1 if version == "14" else 0)
+        assert "gosu" not in result.lower()
+        assert f"postgresql{version}-server" in result or "postgresql${PG_MAJOR_VERSION}-server" in result
+
+    @pytest.mark.parametrize("dockerfile", ["Dockerfile", "Dockerfile-ubi8"])
+    def test_upgrade_configures_pg14_repo_before_installing(self, dockerfile):
+        # PGDG's repo package no longer defines the EOL PG 14 repository
+        result = transform(self.REPO_ROOT / "percona-distribution-postgresql-upgrade" / dockerfile)
+        assert result.count(PGDG14_REPO_BLOCK) == 1
+        assert (result.index(PGDG_REPO_BLOCK) < result.index(PGDG14_REPO_BLOCK)
+                < result.index(PGDG_VERSION_LOOP_BLOCK))
+
+    def test_pgbackrest(self):
+        result = transform(self.REPO_ROOT / "percona-pgbackrest" / "Dockerfile")
+        assert result.count(PGDG_REPO_BLOCK) == 1
+        assert "        pgbackrest \\\n" in result
+
+    def test_pgbouncer(self):
+        result = transform(self.REPO_ROOT / "percona-pgbouncer" / "Dockerfile")
+        assert result.count(PGDG_REPO_BLOCK) == 1
+        assert "        pgbouncer; \\\n" in result
 
 
 # ── pgaudit legacy naming ─────────────────────────────────────────────────────
@@ -606,7 +722,7 @@ class TestCommunityAdditionsInjection:
         src = self._minimal_upgrade_src(tmp_path)
         result = transform(src)
         # Community loop drops PG 12/13
-        assert "for pg_version in 17 16 15 14" in result
+        assert "for pg_version in 17 16 15 14; do" in result
         assert "12" not in result.split("for pg_version in")[1].split(";")[0]
 
     def test_ubi8_source_gets_ubi8_base_image(self, tmp_path):

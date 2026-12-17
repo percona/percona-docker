@@ -39,8 +39,8 @@ test:
         postgres18-ubi8 postgres17-ubi8 postgres16-ubi8 postgres15-ubi8 postgres14-ubi8 upgrade-ubi8 \
         all-ubi8 pg19
 
-# postgres19 is deliberately NOT part of `all`: PostgreSQL 19 is in beta
-# (packages come from the PGDG testing repo) — build it explicitly with
+# postgres19 is NOT part of `all`: its Dockerfile is hand-maintained until
+# percona-distribution-postgresql-19 exists — build it explicitly with
 # `make postgres19` or `make pg19`.
 all: postgres18 postgres17 postgres16 postgres15 postgres14 pgbackrest pgbouncer upgrade
 

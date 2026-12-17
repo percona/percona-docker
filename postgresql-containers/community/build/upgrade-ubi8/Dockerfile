@@ -53,6 +53,16 @@ RUN set -ex; \
         > /etc/yum.repos.d/timescale_timescaledb.repo; \
     microdnf clean all
 
+# PG 14 is EOL: PGDG still hosts it but dropped it from pgdg-redhat-repo
+RUN set -ex; \
+    EL_VER=$(. /etc/os-release && echo "${VERSION_ID%%.*}"); \
+    GPG_KEY=$(ls /etc/pki/rpm-gpg/PGDG-RPM-GPG-KEY-*RHEL); \
+    BASE_URL="https://download.postgresql.org/pub/repos/yum/14/redhat/rhel-${EL_VER}"; \
+    curl -sfL -o /dev/null "${BASE_URL}-$(uname -m)/repodata/repomd.xml" || \
+        BASE_URL="https://yum-archive.postgresql.org/14/redhat/rhel-${EL_VER}"; \
+    printf "[pgdg14]\nname=PostgreSQL 14 for EL ${EL_VER}\nbaseurl=${BASE_URL}-\$basearch\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://${GPG_KEY}\n" \
+        > /etc/yum.repos.d/pgdg-14.repo
+
 
 
 RUN set -ex; \

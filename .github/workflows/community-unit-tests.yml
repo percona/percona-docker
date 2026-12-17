@@ -69,14 +69,14 @@ jobs:
           - pgbouncer
           - upgrade
           # UBI8 / EL8 (pgbackrest/pgbouncer have no upstream Dockerfile-ubi8,
-          # PG 19 has no EL8 packages in the PGDG testing repo)
+          # PGDG has no EL8 packages for PG 19)
           - postgres14-ubi8
           - postgres15-ubi8
           - postgres16-ubi8
           - postgres17-ubi8
           - postgres18-ubi8
           - upgrade-ubi8
-          # PG 19 beta (PGDG testing repo, EL9 only)
+          # PG 19 (hand-maintained Dockerfile, EL9 only)
           - postgres19
     steps:
       - uses: actions/checkout@v3
