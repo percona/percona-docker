@@ -42,6 +42,16 @@ RUN set -ex; \
     rm /tmp/pgdg-repo.rpm /tmp/epel-release.rpm; \
     microdnf clean all
 
+# PG 14 is EOL: PGDG still hosts it but dropped it from pgdg-redhat-repo
+RUN set -ex; \
+    EL_VER=$(. /etc/os-release && echo "${VERSION_ID%%.*}"); \
+    GPG_KEY=$(ls /etc/pki/rpm-gpg/PGDG-RPM-GPG-KEY-*RHEL); \
+    BASE_URL="https://download.postgresql.org/pub/repos/yum/14/redhat/rhel-${EL_VER}"; \
+    curl -sfL -o /dev/null "${BASE_URL}-$(uname -m)/repodata/repomd.xml" || \
+        BASE_URL="https://yum-archive.postgresql.org/14/redhat/rhel-${EL_VER}"; \
+    printf "[pgdg14]\nname=PostgreSQL 14 for EL ${EL_VER}\nbaseurl=${BASE_URL}-\$basearch\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://${GPG_KEY}\n" \
+        > /etc/yum.repos.d/pgdg-14.repo
+
 RUN set -ex; \
     microdnf -y update; \
     microdnf -y install \
@@ -119,18 +129,6 @@ RUN set -ex; \
 COPY LICENSE /licenses/LICENSE.Dockerfile
 RUN cp /usr/share/doc/postgresql${PG_MAJOR_VERSION}/COPYRIGHT /licenses/COPYRIGHT.PostgreSQL
 
-ENV GOSU_VERSION=1.11
-RUN set -eux; \
-    curl -Lf -o /usr/bin/gosu https://github.com/tianon/gosu/releases/download/${GOSU_VERSION}/gosu-$(arch | sed 's/x86_64/amd64/;s/aarch64/arm64/'); \
-    curl -Lf -o /usr/bin/gosu.asc https://github.com/tianon/gosu/releases/download/${GOSU_VERSION}/gosu-$(arch | sed 's/x86_64/amd64/;s/aarch64/arm64/').asc; \
-    \
-    export GNUPGHOME="$(mktemp -d)"; \
-    gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys B42F6819007F00F88E364FD4036A9C25BF357DD4; \
-    gpg --batch --verify /usr/bin/gosu.asc /usr/bin/gosu; \
-    rm -rf "$GNUPGHOME" /usr/bin/gosu.asc; \
-    \
-    chmod +x /usr/bin/gosu; \
-    curl -f -o /licenses/LICENSE.gosu https://raw.githubusercontent.com/tianon/gosu/${GOSU_VERSION}/LICENSE
 
 COPY entrypoint.sh /entrypoint.sh
 

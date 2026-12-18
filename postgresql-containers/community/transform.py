@@ -71,10 +71,23 @@ PERCONA_REPO_MARKER = re.compile(
     r'repo\.percona\.com|percona-release-latest\.noarch\.rpm|4D1BB29D63D98E422B2113B19334A25F8507EFA5'
 )
 
-# Markers that identify a RUN block as an Oracle Linux EPEL setup block (el8 or el9)
+# Markers that identify a RUN block as an Oracle Linux EPEL setup block (el8 or el9).
+# The leading slash limits this to release RPM URLs/paths: merely naming the
+# package (e.g. "rpm -e oracle-epel-release-el9") must not discard a block.
 ORACLE_EPEL_MARKER = re.compile(
-    r'oraclelinux-release-el[89]|oracle-epel-release-el[89]'
+    r'/(?:oraclelinux|oracle-epel)-release-el[89]'
 )
+
+# "rpm -e oracle-epel-release-el9 ...;" cleanup inside an install block. These
+# packages are never installed in community images, so the statement is dropped.
+ORACLE_EPEL_REMOVAL = re.compile(
+    r'^[ \t]*rpm -e\s[^;&]*\boracle-epel-release-el[89]\b[^;&]*;[ \t]*\\\n', re.M
+)
+
+# gosu install — not needed: the community entrypoints drop root with setpriv
+# (util-linux). Checked before PERCONA_REPO_MARKER, which the RPM's
+# repo.percona.com URL would otherwise match.
+GOSU_MARKER = re.compile(r'/gosu-\$\{GOSU_VERSION\}\S*\.rpm|github\.com/tianon/gosu/')
 
 # Oracle Linux-specific tool blocks (llvm, annobin) — match only repo-flag usage,
 # not file-path globs like /var/cache/dnf/ol9_appstream-*/
@@ -166,6 +179,20 @@ RUN set -ex; \\
     rpm -i /tmp/pgdg-repo.rpm /tmp/epel-release.rpm; \\
     rm /tmp/pgdg-repo.rpm /tmp/epel-release.rpm; \\
     microdnf clean all"""
+
+# PG 14 is EOL, so pgdg-redhat-repo no longer defines its repository, but PGDG
+# still hosts the signed packages. Same settings and key as the other PGDG repos.
+# Retired repositories eventually move to yum-archive.postgresql.org (PG 12/13
+# already have), so fall back to it to keep older branches buildable.
+PGDG14_REPO_BLOCK = r"""# PG 14 is EOL: PGDG still hosts it but dropped it from pgdg-redhat-repo
+RUN set -ex; \
+    EL_VER=$(. /etc/os-release && echo "${VERSION_ID%%.*}"); \
+    GPG_KEY=$(ls /etc/pki/rpm-gpg/PGDG-RPM-GPG-KEY-*RHEL); \
+    BASE_URL="https://download.postgresql.org/pub/repos/yum/14/redhat/rhel-${EL_VER}"; \
+    curl -sfL -o /dev/null "${BASE_URL}-$(uname -m)/repodata/repomd.xml" || \
+        BASE_URL="https://yum-archive.postgresql.org/14/redhat/rhel-${EL_VER}"; \
+    printf "[pgdg14]\nname=PostgreSQL 14 for EL ${EL_VER}\nbaseurl=${BASE_URL}-\$basearch\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://${GPG_KEY}\n" \
+        > /etc/yum.repos.d/pgdg-14.repo"""
 
 # Oracle EPEL blocks are skipped — EPEL is already included in PGDG_REPO_BLOCK above
 EPEL_BLOCK = None
@@ -275,7 +302,11 @@ def apply_var_transforms(line: str) -> str:
 
 
 def transform_run_block(block_lines: list) -> str:
-    block_text = '\n'.join(block_lines)
+    block_text = ORACLE_EPEL_REMOVAL.sub('', '\n'.join(block_lines))
+    block_lines = block_text.split('\n')
+
+    if GOSU_MARKER.search(block_text):
+        return None
 
     if PERCONA_REPO_MARKER.search(block_text):
         return PGDG_REPO_BLOCK
@@ -308,8 +339,6 @@ def transform_run_block(block_lines: list) -> str:
         line = apply_package_transforms(line)
         line = apply_var_transforms(line)
         line = OL9_EPEL_REPO.sub('--enablerepo="pgdg-common" --enablerepo="epel"', line)
-        # gosu releases are arch-specific; replace the hardcoded amd64 with runtime detection
-        line = line.replace('gosu-amd64', "gosu-$(arch | sed 's/x86_64/amd64/;s/aarch64/arm64/')")
         result.append(line)
 
     result_text = '\n'.join(result)
@@ -348,6 +377,10 @@ def transform_other_line(line: str) -> str:
     if re.match(r'^ENV\s+PPG_MAJOR_VERSION\b', line):
         line = line.replace('PPG_MAJOR_VERSION', 'PG_MAJOR_VERSION')
     elif re.match(r'^ENV\s+PPG_REPO\b', line):
+        return None
+
+    # gosu is not installed in community images
+    if re.match(r'^ENV\s+GOSU_VERSION\b', line):
         return None
 
     # Update LABEL
@@ -406,6 +439,9 @@ def transform(source_path: Path) -> str:
     if pg_version and pg_version in PGAUDIT_LEGACY:
         wrong, correct = PGAUDIT_LEGACY[pg_version]
         result = result.replace(wrong, correct)
+
+    if pg_version == '14' or is_upgrade:
+        result = result.replace(PGDG_REPO_BLOCK, PGDG_REPO_BLOCK + '\n\n' + PGDG14_REPO_BLOCK, 1)
 
     # Inject community-only additions
     if is_postgres:
