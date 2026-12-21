@@ -15,7 +15,7 @@ ENV PERCONA_SERVER_BUILD_VERSION=1
 ENV PERCONA_VERSION=${PERCONA_SERVER_VERSION}-${PERCONA_SERVER_PERC_VERSION}.${PERCONA_SERVER_BUILD_VERSION}.el10
 
 # install exact version of Fluent Bit for repeatability
-ENV FLUENTBIT_VERSION=5.2.1-1
+ENV FLUENTBIT_VERSION=5.2.2-1
 
 RUN microdnf install -y gnupg2 findutils \
     && export GNUPGHOME="$(mktemp -d)" \
