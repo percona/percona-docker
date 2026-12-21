@@ -721,9 +721,30 @@ class TestCommunityAdditionsInjection:
     def test_upgrade_gets_pgdg_version_loop(self, tmp_path):
         src = self._minimal_upgrade_src(tmp_path)
         result = transform(src)
-        # Community loop drops PG 12/13
-        assert "for pg_version in 17 16 15 14; do" in result
+        # Sources are every supported version except the target (PG_MAJOR);
+        # PG 12/13 have no PGDG EL9 packages
+        assert "for pg_version in 18 17 16 15 14; do" in result
+        assert '[ "${pg_version}" = "${PG_MAJOR//.}" ] && continue' in result
         assert "12" not in result.split("for pg_version in")[1].split(";")[0]
+
+    def test_upgrade_loop_fails_on_any_version(self):
+        # Without this only the last iteration's exit status counted
+        assert "$pkgs || exit 1" in PGDG_VERSION_LOOP_BLOCK
+
+    def test_upgrade_targets_pg19_on_el9(self, tmp_path):
+        result = transform(self._minimal_upgrade_src(tmp_path))
+        assert "ARG PG_MAJOR=19" in result
+        assert "ARG PG_MAJOR=18" not in result
+
+    def test_upgrade_targets_pg18_on_el8(self, tmp_path):
+        # PGDG does not publish PG 19 for EL8
+        result = transform(self._minimal_upgrade_src(tmp_path, ubi8=True))
+        assert "ARG PG_MAJOR=18" in result
+
+    def test_upgrade_skips_timescaledb_where_unpublished(self):
+        # no timescaledb packages for PG 19 yet, or for PG 18 on EL8
+        assert '[ "${PG_MAJOR}" -ge 19 ] && exit 0' in TIMESCALEDB_INSTALL_UPGRADE
+        assert '[ "${pg_version}" -lt 18 ] || [ "${EL_VER}" -ge 9 ]' in PGDG_VERSION_LOOP_BLOCK
 
     def test_ubi8_source_gets_ubi8_base_image(self, tmp_path):
         src = self._minimal_upgrade_src(tmp_path, ubi8=True)

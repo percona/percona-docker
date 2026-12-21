@@ -118,11 +118,14 @@ PERL_PACKAGE_LINE = re.compile(r'^\s*perl \\$', re.M)
 # Multi-PG-version loop in upgrade image — replaced wholesale with PGDG equivalent
 UPGRADE_LOOP_MARKER = re.compile(r'for\s+pg_version\s+in\s+\d+.*\bdo\b')
 
-# Community replacement for the multi-version loop.
+# Community replacement for the multi-version loop: installs every supported
+# version except the target (PG_MAJOR, installed separately) as an upgrade source.
 # - Drops PG 12/13 (no PGDG EL9 packages)
 # - Fixes pgaudit naming for PG 14/15 (pgaudit16_14 / pgaudit17_15)
 # - Adds timescaledb (community addition; Citus omitted — incompatible with pg_upgrade)
-PGDG_VERSION_LOOP_BLOCK = r"""RUN for pg_version in 17 16 15 14; do \
+PGDG_VERSION_LOOP_BLOCK = r"""RUN EL_VER=$(. /etc/os-release && echo "${VERSION_ID%%.*}"); \
+    for pg_version in 18 17 16 15 14; do \
+        [ "${pg_version}" = "${PG_MAJOR//.}" ] && continue; \
         if [[ "${pg_version}" -lt 16 ]]; then \
             pgaudit_pkg=$([[ "${pg_version}" -eq 14 ]] && echo pgaudit16_14 || echo pgaudit17_15); \
         else \
@@ -136,8 +139,10 @@ PGDG_VERSION_LOOP_BLOCK = r"""RUN for pg_version in 17 16 15 14; do \
             wal2json_${pg_version} \
             pgvector_${pg_version} \
             pg_repack_${pg_version}"; \
-        [ "$(arch)" = "x86_64" ] && pkgs="$pkgs timescaledb-${TIMESCALEDB_MAJOR}-postgresql-${pg_version}"; \
-        microdnf -y install --nodocs $pkgs; \
+        if [ "$(arch)" = "x86_64" ] && { [ "${pg_version}" -lt 18 ] || [ "${EL_VER}" -ge 9 ]; }; then \
+            pkgs="$pkgs timescaledb-${TIMESCALEDB_MAJOR}-postgresql-${pg_version}"; \
+        fi; \
+        microdnf -y install --nodocs $pkgs || exit 1; \
     done && microdnf -y clean all && rm -rf /var/cache/dnf /var/cache/yum"""
 
 # Oracle-specific enablerepo flags (el8 or el9) → PGDG common + EPEL
@@ -256,6 +261,7 @@ TIMESCALEDB_INSTALL_UPGRADE = """\
 RUN [ "$(arch)" != "x86_64" ] && exit 0; \\
     EL_VER=$(. /etc/os-release && echo "${VERSION_ID%%.*}"); \\
     [ "${PG_MAJOR}" -ge 18 ] && [ "${EL_VER}" -lt 9 ] && exit 0; \\
+    [ "${PG_MAJOR}" -ge 19 ] && exit 0; \\
     set -ex; \\
     microdnf -y install --nodocs \\
         timescaledb-${TIMESCALEDB_MAJOR}-postgresql-${PG_MAJOR//.}; \\
@@ -439,6 +445,10 @@ def transform(source_path: Path) -> str:
     if pg_version and pg_version in PGAUDIT_LEGACY:
         wrong, correct = PGAUDIT_LEGACY[pg_version]
         result = result.replace(wrong, correct)
+
+    # Upgrade target: PG 19 where PGDG publishes it (EL9); EL8 stays on PG 18
+    if is_upgrade and not source_path.name.endswith('-ubi8'):
+        result = re.sub(r'^ARG PG_MAJOR=\d+$', 'ARG PG_MAJOR=19', result, flags=re.M)
 
     if pg_version == '14' or is_upgrade:
         result = result.replace(PGDG_REPO_BLOCK, PGDG_REPO_BLOCK + '\n\n' + PGDG14_REPO_BLOCK, 1)

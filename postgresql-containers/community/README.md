@@ -28,7 +28,7 @@ the operator can work without Percona's own distribution packages.
 | `postgres14`  | `{TAG}-postgres14-community`        | PostgreSQL 14 + extensions (EOL)     |
 | `pgbackrest`  | `{TAG}-pgbackrest-community`        | pgBackRest backup tool               |
 | `pgbouncer`   | `{TAG}-pgbouncer-community`         | pgBouncer connection pooler          |
-| `upgrade`     | `{TAG}-upgrade-community`           | pg_upgrade image (PG 14–17 → 18)    |
+| `upgrade`     | `{TAG}-upgrade-community`           | pg_upgrade image (PG 14–18 → 19)    |
 
 ### UBI8 / EL8
 
@@ -66,7 +66,7 @@ the operator can work without Percona's own distribution packages.
 | `PLATFORMS`        | `linux/amd64,linux/arm64`                  | Target architectures for multi-platform build                                    |
 | `OUTPUT`           | `--push`                                   | `--push` to push to registry, `--load` to load into local Docker (single arch only) |
 | `TIMESCALEDB_MAJOR`| `2`                                        | TimescaleDB major version to install                                             |
-| `PG_MAJOR`         | `18`                                       | Primary PG version for the upgrade image (the "new" version to upgrade to)       |
+| `PG_MAJOR`         | `19` / `18` for `upgrade-ubi8`             | Primary PG version for the upgrade image (the "new" version to upgrade to)       |
 | `IMAGE`            | *(empty)*                                  | Fully custom image name for single-target builds; overrides `REGISTRY`/`TAG`/suffix entirely |
 
 ---
@@ -256,4 +256,5 @@ python3 -m pytest tests/ -v
 6. **Community extensions injection** — adds TimescaleDB and Citus repo setup
    and install blocks (not present in Percona sources).
 7. **Upgrade loop replacement** — replaces the Percona multi-version loop
-   (PG 12–17) with a PGDG equivalent (PG 14–17, with correct pgaudit naming).
+   (PG 12–17) with a PGDG equivalent (PG 14–18, minus the target version, with
+   correct pgaudit naming). The EL9 upgrade image targets PG 19, the UBI8 one PG 18.

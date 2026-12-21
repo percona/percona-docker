@@ -5,7 +5,9 @@ OUTPUT    ?= --push
 
 BASE_IMAGE        ?= redhat/ubi9-minimal
 TIMESCALEDB_MAJOR ?= 2
-PG_MAJOR          ?= 18
+# Upgrade target version. Empty = the Dockerfile default: 19 for `upgrade`,
+# 18 for `upgrade-ubi8` (PGDG has no PG 19 for EL8).
+PG_MAJOR          ?=
 
 BUILD_ARGS = \
 	--build-arg BASE_IMAGE=$(BASE_IMAGE) \
@@ -100,7 +102,7 @@ pgbouncer:
 
 upgrade:
 	docker buildx build --platform $(PLATFORMS) $(OUTPUT) $(BUILD_ARGS) \
-		--build-arg PG_MAJOR=$(PG_MAJOR) \
+		$(if $(PG_MAJOR),--build-arg PG_MAJOR=$(PG_MAJOR)) \
 		-f build/upgrade/Dockerfile \
 		-t $(or $(IMAGE),$(UPGRADE_IMAGE)) \
 		../
@@ -127,7 +129,7 @@ postgres14-ubi8:
 
 upgrade-ubi8:
 	docker buildx build --platform $(PLATFORMS) $(OUTPUT) $(BUILD_ARGS_UBI8) \
-		--build-arg PG_MAJOR=$(PG_MAJOR) \
+		$(if $(PG_MAJOR),--build-arg PG_MAJOR=$(PG_MAJOR)) \
 		-f build/upgrade-ubi8/Dockerfile \
 		-t $(or $(IMAGE),$(UPGRADE_IMAGE)) \
 		../
