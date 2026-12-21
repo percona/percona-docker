@@ -52,6 +52,11 @@ dir_check_err "${PGDATANEW?}"
 # Set the postgres binary to match the NEW_VERSION
 
   case $NEW_VERSION in
+"19")
+    echo_info "Setting PGBINNEW to ${NEW_VERSION}."
+    export PGBINNEW=/usr/pgsql-19/bin
+    export LD_LIBRARY_PATH=/usr/pgsql-19/lib
+    ;;
 "18")
     echo_info "Setting PGBINNEW to ${NEW_VERSION}."
     export PGBINNEW=/usr/pgsql-18/bin
@@ -88,6 +93,10 @@ dir_check_err "${PGDATANEW?}"
     ;;
 esac
 case $OLD_VERSION in
+"18")
+    echo_info "Setting PGBINOLD to ${OLD_VERSION}."
+    export PGBINOLD=/usr/pgsql-18/bin
+    ;;
 "17")
     echo_info "Setting PGBINOLD to ${OLD_VERSION}."
     export PGBINOLD=/usr/pgsql-17/bin

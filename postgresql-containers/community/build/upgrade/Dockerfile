@@ -29,7 +29,7 @@ RUN set -ex; \
 
 ENV LC_ALL=en_US.utf-8
 ENV LANG=en_US.utf-8
-ARG PG_MAJOR=18
+ARG PG_MAJOR=19
 
 # Install PGDG and EPEL repositories
 RUN set -ex; \
@@ -86,7 +86,9 @@ RUN set -ex; \
     microdnf clean all; \
     rm -rf /var/cache/dnf /var/cache/yum
 
-RUN for pg_version in 17 16 15 14; do \
+RUN EL_VER=$(. /etc/os-release && echo "${VERSION_ID%%.*}"); \
+    for pg_version in 18 17 16 15 14; do \
+        [ "${pg_version}" = "${PG_MAJOR//.}" ] && continue; \
         if [[ "${pg_version}" -lt 16 ]]; then \
             pgaudit_pkg=$([[ "${pg_version}" -eq 14 ]] && echo pgaudit16_14 || echo pgaudit17_15); \
         else \
@@ -100,13 +102,16 @@ RUN for pg_version in 17 16 15 14; do \
             wal2json_${pg_version} \
             pgvector_${pg_version} \
             pg_repack_${pg_version}"; \
-        [ "$(arch)" = "x86_64" ] && pkgs="$pkgs timescaledb-${TIMESCALEDB_MAJOR}-postgresql-${pg_version}"; \
-        microdnf -y install --nodocs $pkgs; \
+        if [ "$(arch)" = "x86_64" ] && { [ "${pg_version}" -lt 18 ] || [ "${EL_VER}" -ge 9 ]; }; then \
+            pkgs="$pkgs timescaledb-${TIMESCALEDB_MAJOR}-postgresql-${pg_version}"; \
+        fi; \
+        microdnf -y install --nodocs $pkgs || exit 1; \
     done && microdnf -y clean all && rm -rf /var/cache/dnf /var/cache/yum
 
 RUN [ "$(arch)" != "x86_64" ] && exit 0; \
     EL_VER=$(. /etc/os-release && echo "${VERSION_ID%%.*}"); \
     [ "${PG_MAJOR}" -ge 18 ] && [ "${EL_VER}" -lt 9 ] && exit 0; \
+    [ "${PG_MAJOR}" -ge 19 ] && exit 0; \
     set -ex; \
     microdnf -y install --nodocs \
         timescaledb-${TIMESCALEDB_MAJOR}-postgresql-${PG_MAJOR//.}; \
