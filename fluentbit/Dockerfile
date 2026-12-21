@@ -57,6 +57,7 @@ RUN set -ex; \
       fluent-bit-${FLUENTBIT_VERSION} \
       logrotate \
       make \
+      nss_wrapper \
       libpq \
       procps-ng \
       compat-openssl11 \
