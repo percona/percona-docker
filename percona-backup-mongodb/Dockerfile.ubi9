@@ -14,7 +14,7 @@ LABEL org.opencontainers.image.title="Percona Backup for MongoDB" \
     low-impact solution for achieving consistent backups of MongoDB Sharded Clusters and Replica Sets." \
     org.opencontainers.image.authors="info@percona.com"
 
-ENV PBM_VERSION 2.17.1-1
+ENV PBM_VERSION 2.18.0-1
 ENV PBM_REPO_CH release
 ENV PSMDB_REPO psmdb-60
 ENV PSMDB_REPO_CH release
@@ -57,7 +57,7 @@ RUN set -ex; \
     curl -Lf -o /usr/bin/kubectl \
         https://storage.googleapis.com/kubernetes-release/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl; \
     chmod +x /usr/bin/kubectl; \
-    echo "${KUBECTL_MD5SUM} /usr/bin/kubectl" | md5sum -c -; \
+    echo "${KUBECTL_SHA512SUM} /usr/bin/kubectl" | sha512sum -c -; \
     mkdir -p /licenses; \
     curl -Lf  -o /licenses/LICENSE.kubectl \
         https://raw.githubusercontent.com/kubernetes/kubectl/master/LICENSE
